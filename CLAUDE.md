@@ -63,6 +63,8 @@ every section they require. Otherwise write a plain description.
   what the change does.
 - Build in this session, yourself: do the whole task, run the full check, fix
   your own failures, and stop. No subagents to build or review.
+- The `librarian` agent, which keeps my notes up to date, may run when a skill
+  or the lead calls for it.
 - Read-only research may go to one subagent on a cheaper model. Its short
   summary names files instead of repeating what the plan, PRD or docs say.
 - Do not start a review, QA or anything else on your own. Report and wait.
