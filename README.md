@@ -66,8 +66,8 @@ each step ends only when you say so.
 5. **`qa`** (when asked) - writes scenarios from the story, matched to what
    changed (API, screens, or both), and has the `qa` agent walk them.
 6. **`review`** (when asked) - reviews a pull request, branch or working tree
-   against the request and the repository's own rules. Posts nothing without
-   your say-so.
+   against the request and the repository's own rules, and for regressions,
+   code quality, reusability and usability. Posts nothing without your say-so.
 
 Plans live outside the repository, in
 `~/.claude/plans/<project>/<topic>/`: `prd.md`, `decisions.md`, `plan.md`,

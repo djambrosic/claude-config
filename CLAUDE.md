@@ -12,6 +12,23 @@ Use the shortest name that still says what the thing is.
 - This applies everywhere: classes, files, methods, variables, parameters,
   config keys, test names.
 
+## Code style
+
+A project's own rules win where they disagree.
+
+- Return early: edge cases and errors leave first, so the main path is not
+  nested inside `if`/`else`.
+- Use a ternary or null coalescing only for one simple choice. Never nest,
+  chain or mix them: write an `if` with an early return or a named function.
+  Do not use a fallback to hide a value that should never be missing.
+- Keep functions as small as possible, each with one job. Move a step with its
+  own purpose into a private function named after what it does.
+- Look for existing logic before writing new. What only one class needs stays
+  in a private function. What others need goes in a service, and so does
+  business logic that would otherwise sit in a controller, component or
+  command.
+- Change only the code the task touches. Do not restyle old code around it.
+
 ## Comments
 
 Write them the way you would explain the code to a colleague out loud: short
