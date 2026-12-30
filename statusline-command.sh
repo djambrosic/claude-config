@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Claude Code statusLine, Tokyo Night themed.
 #
-# Renders:  Opus 5 folder [████░░░░░░] 100k/1000k | 5h limit: 12% (4h:22m)
+# Renders:  Opus 5 folder [███░░░░░░░] 100k/400k | 5h limit: 12% (4h:22m)
 #
 # Every value comes from the JSON piped in on stdin (one jq call) plus bash
 # builtins -- no git, hostname, or network subprocesses per render.
@@ -23,6 +23,11 @@
 # "budget: $1.84/$20.00" segment for API or Enterprise billing.
 
 input=$(cat)
+
+# Where Claude Code compacts by itself. used_percentage is counted against this,
+# but the payload gives only the model's full window (1M). After changing it with
+# /autocompact, change it here too.
+COMPACT_WINDOW=400000
 
 # Tokyo Night (Storm) palette, matching ~/.config/alacritty/alacritty.toml.
 # To retheme, change only these seven values -- nothing below references a
@@ -84,13 +89,7 @@ if [ -n "$ctx_pct" ]; then
     used_tok=$(( $(printf '%.0f' "$ctx_in") + $(printf '%.0f' "${ctx_out:-0}") ))
   fi
 
-  # The window is 1M, so a percentage threshold would warn far too late.
-  # Warn from 200k tokens on; red stays at 80% of the window.
-  if   [ "$pct" -ge 80 ]; then color="$C_BAD"
-  elif [ -n "$used_tok" ] && [ "$used_tok" -ge 200000 ]; then color="$C_WARN"
-  elif [ -z "$used_tok" ]; then color=$(pct_color "$pct")
-  else color="$C_OK"
-  fi
+  color=$(pct_color "$pct")
 
   width=10
   filled=$(( (pct * width + 50) / 100 ))
@@ -103,7 +102,9 @@ if [ -n "$ctx_pct" ]; then
 
   if [ -n "$used_tok" ]; then
     used_k=$(( ( used_tok + 500 ) / 1000 ))
-    size_k=$(( ( $(printf '%.0f' "$ctx_size") + 500 ) / 1000 ))
+    size=$(printf '%.0f' "$ctx_size")
+    [ "$size" -gt "$COMPACT_WINDOW" ] && size=$COMPACT_WINDOW
+    size_k=$(( ( size + 500 ) / 1000 ))
     line="${line} ${C_FG}${used_k}k${C_DIM}/${C_FG}${size_k}k${RESET}"
   fi
 fi
