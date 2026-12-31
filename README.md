@@ -22,7 +22,7 @@ one `@claude-config.md` line to your `CLAUDE.md`.
 It does not edit `settings.json`. Add the status line and the hook from
 `settings.example.json` yourself.
 
-Needs `bash`, `python3` and, for the status line, `jq`. Linux and macOS.
+Needs `bash`, `python3` and, for the status line, `jq` and `curl`. Linux and macOS.
 
 ## Use as a plugin
 
@@ -45,7 +45,7 @@ The repository is also a plugin named `workflow`. It carries the skills (as
 | Path | What it is |
 |---|---|
 | `CLAUDE.md` | Global rules: naming, comments, databases read-only, git (no commit without asking, no attribution), tools, concise output |
-| `statusline-command.sh` | Model, folder, context bar with absolute tokens (warning colour from 200k), 5-hour limit, and session cost against a budget when `CLAUDE_STATUSLINE_BUDGET_USD` is set |
+| `statusline-command.sh` | Model, folder, context bar with absolute tokens (warning colour from 200k), then by account: monthly budget (usage-based Enterprise), session cost (API key, Bedrock, Vertex; against `CLAUDE_STATUSLINE_BUDGET_USD` when set) or 5-hour limit (subscription) |
 | `hooks/native-tools.py` | Stops `cat`, `find`, `sed` and friends in Bash and points to Read, Grep, Glob and Edit |
 | `agents/qa.md` | A tester that never sees the code: it walks a scenario through the running app and reports where the docs or screens let it down |
 | `skills/` | The workflow below, plus `review` |

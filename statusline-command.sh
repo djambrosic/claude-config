@@ -3,8 +3,13 @@
 #
 # Renders:  Opus 5 folder [███░░░░░░░] 100k/400k | 5h limit: 12% (4h:22m)
 #
-# Every value comes from the JSON piped in on stdin (one jq call) plus bash
-# builtins -- no git, hostname, or network subprocesses per render.
+# The last segment depends on how the account pays:
+#   Enterprise, usage-based   budget: $149.88/$300.00 (49%)   this month
+#   API key, Bedrock, Vertex  session: $1.84                  this session
+#   Pro, Max, Team            5h limit: 12% (4h:22m)
+#
+# Drawing never waits on the network. The monthly budget is not in the JSON on
+# stdin, so it is fetched in the background and read from a cache.
 #
 # Field paths verified against the Claude Code binary's statusline payload
 # builder:
@@ -19,8 +24,8 @@
 # rate_limits appears only for Claude.ai subscribers, and only once a window
 # has been reported by the API; each segment is omitted when its data is absent.
 #
-# Optional: set CLAUDE_STATUSLINE_BUDGET_USD (e.g. 20) to add a
-# "budget: $1.84/$20.00" segment for API or Enterprise billing.
+# Optional: set CLAUDE_STATUSLINE_BUDGET_USD (e.g. 20) to show the session cost
+# of an API account against a limit: "session: $1.84/$20.00".
 
 input=$(cat)
 
@@ -131,14 +136,114 @@ if [ -n "$five_pct" ]; then
   line="${line} ${C_DIM}|${RESET} ${seg}"
 fi
 
-# --- session cost against a budget, for API and Enterprise billing ---
-# Only shown when CLAUDE_STATUSLINE_BUDGET_USD is set, so the line stays the
-# same for everyone else. The cost is this session's estimate, not a monthly total.
-if [ -n "$cost_cents" ] && [ -n "$budget_cents" ]; then
-  bpct=$(( cost_cents * 100 / budget_cents ))
-  bcolor=$(pct_color "$bpct")
-  seg="${C_LABEL}budget:${RESET} ${bcolor}$(printf '$%d.%02d' $(( cost_cents / 100 )) $(( cost_cents % 100 )))${C_DIM}/${C_FG}$(printf '$%d.%02d' $(( budget_cents / 100 )) $(( budget_cents % 100 )))${RESET}"
-  line="${line} ${C_DIM}|${RESET} ${seg}"
-fi
+# --- money: monthly budget for Enterprise, session cost for API ---
+SPEND_CACHE="$HOME/.claude/.cache/spend.json"
+SPEND_LOCK="$SPEND_CACHE.lock"
+SPEND_MAX_AGE=300
+LOCK_MAX_AGE=60
+
+# Prints "enterprise", "api" or "subscription".
+billing_type() {
+  # These win over a claude.ai login, so they are checked first.
+  if [ -n "$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$CLAUDE_CODE_USE_BEDROCK$CLAUDE_CODE_USE_VERTEX$CLAUDE_CODE_USE_FOUNDRY" ]; then
+    echo api
+    return
+  fi
+
+  local account
+  account=$(jq -r '.oauthAccount // empty | "\(.organizationType)/\(.seatTier)"' "$HOME/.claude.json" 2>/dev/null)
+  case $account in
+    "")                                       echo api ;;
+    claude_enterprise/enterprise_usage_based) echo enterprise ;;
+    *)                                        echo subscription ;;
+  esac
+}
+
+# Seconds since a file changed. GNU stat first, then the macOS one.
+file_age() {
+  local modified
+  modified=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null)
+  echo $(( $(date +%s) - ${modified:-0} ))
+}
+
+# macOS keeps the login in the keychain, Linux in a file.
+read_credentials() {
+  if [ "$(uname)" = Darwin ]; then
+    security find-generic-password -s "Claude Code-credentials" -w 2>/dev/null
+    return
+  fi
+  cat "$HOME/.claude/.credentials.json" 2>/dev/null
+}
+
+# The same endpoint /usage reads.
+fetch_spend() {
+  local token
+  token=$(read_credentials | jq -r '.claudeAiOauth.accessToken // empty' 2>/dev/null)
+  [ -z "$token" ] && return 1
+
+  # The header goes in on stdin so the token never shows up in `ps`.
+  printf 'Authorization: Bearer %s\n' "$token" \
+    | curl -sf -m 5 -H @- -H 'anthropic-beta: oauth-2025-04-20' https://api.anthropic.com/api/oauth/usage \
+    | jq -ce '.extra_usage'
+}
+
+# Only one refresh runs at a time. A lock left by a killed one is taken over.
+take_spend_lock() {
+  mkdir "$SPEND_LOCK" 2>/dev/null && return
+  [ "$(file_age "$SPEND_LOCK")" -lt "$LOCK_MAX_AGE" ] && return 1
+  rmdir "$SPEND_LOCK" 2>/dev/null
+  mkdir "$SPEND_LOCK" 2>/dev/null
+}
+
+refresh_spend() {
+  mkdir -p "${SPEND_CACHE%/*}"
+  take_spend_lock || return
+
+  if fetch_spend > "$SPEND_CACHE.tmp"; then
+    mv "$SPEND_CACHE.tmp" "$SPEND_CACHE"
+  else
+    # Offline or expired login: keep the old figure, and touch it so the next
+    # try waits its turn instead of running on every redraw.
+    rm -f "$SPEND_CACHE.tmp"
+    touch "$SPEND_CACHE"
+  fi
+  rmdir "$SPEND_LOCK"
+}
+
+format_dollars() {
+  printf '$%d.%02d' $(( $1 / 100 )) $(( $1 % 100 ))
+}
+
+# Prints nothing until the first fetch lands, or when there is no monthly cap.
+monthly_budget_segment() {
+  if [ ! -f "$SPEND_CACHE" ] || [ "$(file_age "$SPEND_CACHE")" -ge "$SPEND_MAX_AGE" ]; then
+    ( refresh_spend & ) >/dev/null 2>&1
+  fi
+
+  local used limit percent
+  read -r used limit <<< "$(jq -r 'select(.is_enabled and (.monthly_limit // 0) > 0)
+    | "\(.used_credits // 0 | round) \(.monthly_limit | round)"' "$SPEND_CACHE" 2>/dev/null)"
+  [ -z "$limit" ] && return
+
+  percent=$(( used * 100 / limit ))
+  printf '%s' "${C_LABEL}budget:${RESET} $(pct_color "$percent")$(format_dollars "$used")${C_DIM}/${C_FG}$(format_dollars "$limit") ${C_DIM}(${C_FG}${percent}%${C_DIM})${RESET}"
+}
+
+# The payload's cost is an estimate for this session, not a monthly total.
+session_cost_segment() {
+  [ -z "$cost_cents" ] && return
+  if [ -z "$budget_cents" ]; then
+    printf '%s' "${C_LABEL}session:${RESET} ${C_FG}$(format_dollars "$cost_cents")${RESET}"
+    return
+  fi
+  printf '%s' "${C_LABEL}session:${RESET} $(pct_color $(( cost_cents * 100 / budget_cents )))$(format_dollars "$cost_cents")${C_DIM}/${C_FG}$(format_dollars "$budget_cents")${RESET}"
+}
+
+case $(billing_type) in
+  enterprise) seg=$(monthly_budget_segment) ;;
+  api)        seg=$(session_cost_segment) ;;
+  *)          seg="" ;;
+esac
+[ -n "$seg" ] && line="${line} ${C_DIM}|${RESET} ${seg}"
 
 printf '%s' "$line"
