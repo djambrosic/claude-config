@@ -1,0 +1,24 @@
+statusline-command.sh
+  s_f3e930a82b049a::t_3d664c6df89ec0 139-247
+  s_f3e930a82b049a::t_00bc05015da72b 6-12
+  s_f3e930a82b049a::t_2a0b42ef3a4615 27-28
+README.md
+  s_f3e930a82b049a::t_ebe0349933d4f0 48
+  s_f3e930a82b049a::t_1d354115171b0d 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "33603febe22f81afc989157783e4957c2334deef",
+  "prompts": {},
+  "sessions": {
+    "s_f3e930a82b049a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c90227f-381c-40b5-8d2c-5e2ac6946873",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "unknown"
+    }
+  }
+}
