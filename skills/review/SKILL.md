@@ -1,127 +1,94 @@
 ---
 name: review
-description: Review a pull request, branch or work in progress against what was asked, the repository's own rules and defects, in this session, and report findings ranked by severity without posting. Use it instead of the built-in code-review skill whenever the user asks for a code review, a PR review or whether something is ready to merge, and before posting any review comment to GitHub.
+description: Review a pull request, branch or work in progress against what was asked, the repository's own rules and defects, including security, concurrency and performance, in this session, and report findings ranked by severity without posting. Use it instead of the built-in code-review skill whenever the user asks for a code review, a PR review or whether something is ready to merge, and before posting any review comment to GitHub.
 ---
 
 # Review changes
 
-Find what will hurt: the change does not do what was asked, breaks something
-that worked, breaks a rule the repository wrote down, has a defect, claims
-something untrue, or is hard to read, use or reuse. Leave out the rest.
+Find what will hurt and leave out the rest. Doing what was asked comes first.
 
-Doing what was asked comes first. Clean code never makes up for a feature that
-does not do its job.
-
-- Review yourself, in this session, with no subagent, and only when the user
-  asks.
-- Change nothing and post nothing. The user decides what to fix and what goes
-  out under their name.
-- If this session wrote the code, say so at the top of the report, and judge
-  it against the request, not what you remember meaning.
+- Review yourself, with no subagent, and only when the user asks.
+- Change nothing and post nothing.
+- If this session wrote the code, say so at the top of the report.
 - Write in English unless the user says otherwise.
 
-## 1. What to review
+## 1. Get the change
 
-Committed and uncommitted changes together:
+Committed and uncommitted together:
 
 - **Pull request:** `gh pr view <n> --json title,body,reviews,statusCheckRollup,baseRefName`
   and `gh pr diff <n>`. Without `gh`: `git fetch origin && git diff origin/main...origin/<branch>`.
 - **Branch or local work:** `git diff $(git merge-base origin/main HEAD)`, plus
   untracked files from `git status --short`.
-- **One task of a plan:** the base is the commit named in the brief's
-  `Starts from:` line (`git log --grep -F "<title>" --format=%H -1`). Without
-  one, review the whole branch and say so.
+- **Plan task:** diff from the commit in the brief's `Starts from:` line
+  (`git log --grep -F "<title>" --format=%H -1`). Without one, review the whole
+  branch and say so.
 
-## 2. What was asked
+## 2. Get the context
 
-- **Plan task:** the brief - Goal, Try it, Tests, Not in this task, and the
-  decisions it lists.
-- **Someone else's PR:** its description, plus what the user said it is for.
-- **Neither:** write a short description of what was asked from the original
-  request, not the code. **Have the user confirm it before reviewing.**
+- **What was asked:** the plan brief and its decisions, or the PR description.
+  With neither, write it down from the original request, not the code, and
+  **have the user confirm it before reviewing.**
+- **Rules:** `CLAUDE.md` and what it points to, the module docs, and
+  `~/.claude/plans/<project>/review-notes.md`. The repository's rules win over
+  this skill.
+- **State:** CI, whether the branch is behind its base, clashes with other open
+  work, and what earlier reviewers said, so you do not repeat it.
 
-## 3. Context
+## 3. Check
 
-- The repository's rules (`CLAUDE.md` and what it points to) for the areas
-  touched, the module docs, and review notes
-  (`~/.claude/plans/<project>/review-notes.md` or wherever the rules say).
-  A broken rule is a finding, and the rule is the evidence. If there are no
-  rules, say so; do not invent any beyond the checks in step 4. Where the
-  two disagree, the repository's rule wins.
-- Whether CI is green, whether the branch is behind `main`
-  (`git merge-base --is-ancestor origin/main <branch>`), and what earlier
-  reviewers already said, so you do not repeat it.
+Skip what the change does not touch.
 
-## 4. Check
+1. **Request:** each part done, missing or different; anything not asked for.
+2. **Regressions:** everything that uses the changed code still works: callers,
+   screens, jobs, API clients, stored data.
+3. **Correctness:** edge cases, error paths, fallbacks that hide a missing
+   value, contracts that differ from the rest of the codebase, claims in the
+   description or docs that are not true.
+4. **Security:** who can call this and whose data they can reach, untrusted
+   input, injection, secrets or personal data in code, logs and responses.
+5. **Concurrency:** double submits, two users changing the same record, check
+   then write without a lock or unique index, missing transactions, jobs that
+   run twice or retry halfway.
+6. **Data:** migrations that lose data, lock a big table, break the version
+   still running or cannot be rolled back.
+7. **Performance:** queries in loops, missing indexes, unbounded lists, slow
+   work inside a request, stale caches.
+8. **Tests:** new behaviour is covered, and the test fails when it breaks.
+9. **Code:** the written rules, logic that already exists elsewhere, business
+   logic in the wrong layer, dead code, unclear names.
+10. **Usability:** loading, empty and error states, clear labels, keyboard and
+    screen reader use. APIs can be called correctly without reading their
+    insides.
 
-- **Against the request:** each part done, missing, or done differently from a
-  decision; anything changed that was not asked for.
-- **Regression:** find everything that uses the changed code (callers, screens,
-  jobs, API clients, stored data) and check it still works. Name existing
-  behaviour that changed without being asked for, or that no test protects.
-- **Defects:** wrong results for some input, a contract that differs from the
-  rest of the codebase, migrations and data changes that cannot be rolled
-  back, tests that would still pass if the behaviour broke, docs the change
-  makes wrong.
-- **Claims** in the description: verify them by running the code, fetching the
-  spec or comparing data with a script.
-- **Other work in progress:** name which branch has to change if it clashes.
-- **Code quality:**
-  - Early returns: edge cases and errors leave first, so the main path is not
-    nested inside `if`/`else`.
-  - Ternaries and null coalescing only for one simple choice. Nested, chained
-    or mixed ones become an `if` with an early return or a named function.
-    Check too that a fallback does not hide a value that should never be
-    missing.
-  - Functions as small as possible, each with one job. A step with its own
-    purpose becomes a private function named after what it does.
-  - Clear names, no dead code, no needless queries or work, errors handled,
-    and a fit with the code around it.
-- **Reusability:** logic that already exists elsewhere is reused, not written
-  again. Logic only one class needs stays in a private function. Logic that
-  others need, or business logic stuck in a controller, component or command,
-  goes in a service. Otherwise, do not ask for one.
-- **Usability:** on screens, clear labels and errors, and loading, empty and
-  failure states. For services and APIs, another developer can call it
-  correctly without reading its insides.
-
-**A finding needs evidence.** For behaviour, a concrete input and the damage it
-causes. For code quality, reusability and usability, the exact place and what
-it will cost: "the same price calculation is in two files, so a fix in one
-misses the other". If you cannot show that, it goes under "Worth discussing".
+**A finding needs evidence:** the input, request or order of events that
+triggers it and the damage, the written rule it breaks, or the exact place and
+what it will cost. Without that, it goes under "Worth discussing".
 
 Judge the code this change adds or touches, not old code around it.
 
-## 5. Tests
+## 4. Run the tests
 
-Run them when the change touches logic and CI is red or missing, using the
-project's test command. For a PR or pushed branch, run them in a worktree in
-the scratchpad. For local changes, run them in the working copy. Never stash,
-check out or reset anything, and never reset a database. Report what you could
-not run.
+When the change touches logic and CI is red or missing. Use a worktree in the
+scratchpad for a PR or pushed branch, the working copy for local changes. Never
+stash, check out or reset anything, and never reset a database.
 
-## 6. Report
+## 5. Report
 
-Most costly first. Say what breaks once; do not quote the code back.
+Most costly first. Say what breaks once; do not quote the code back. Leave out
+empty sections, except the first and last.
 
 ```markdown
 ## Does it do what was asked
-One line per part: done, missing or different; plus anything not asked for.
-
-## Regressions
-What worked before and no longer does, and where. If none, say what you checked.
+One line per part.
 
 ## Should change
-**1. <The problem in one sentence>.** Where, what input or cost, what happens. **Fix:** ...
+**1. <The problem in one sentence>.** Where, what triggers it, what happens. **Fix:** ...
 
 ## Worth discussing
-Design questions and what you could not verify.
 
-## Minor
-One line each.
-
-## Could not check
-What was not run or verified, and why.
+## Checked
+One line: the areas checked, and what could not be checked and why.
 ```
 
 ## Posting
